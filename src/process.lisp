@@ -19,6 +19,17 @@
   #(nil :idle :running :sleeping :stopped :zombie)
   "p_stat: SIDL 1, SRUN 2, SSLEEP 3, SSTOP 4, SZOMB 5.")
 
+(defun %convert-status (p-stat p-flag e-flag)
+  "Status keyword as psutil's convert_status: p_stat is SRUN for nearly
+every process, so p_flag / e_flag decide (giampaolo/psutil#2675)."
+  (cond ((= p-stat 5) :zombie)
+        ((= p-stat 4) :stopped)
+        ((logtest p-flag #x200) :idle)      ; P_SYSTEM
+        ((logtest p-flag #x2000) :idle)     ; P_WEXIT
+        ((logtest p-flag #x10) :idle)       ; P_PPWAIT
+        ((logtest e-flag #x2) :sleeping)    ; EPROC_SLEADER
+        (t (aref +status-keywords+ (min 5 (max 0 p-stat))))))
+
 (defmethod si:backend-current-pid ((b darwin-sysinfo-backend))
   (%getpid))
 
@@ -38,7 +49,9 @@
      (when (>= len +kinfo-proc-size+)
        (list :ppid (cffi:mem-ref kp :int32 560)                    ; e_ppid
              :uid (cffi:mem-ref kp :uint32 392)                    ; e_pcred.p_ruid
-             :status (cffi:mem-ref kp :int8 36)                    ; p_stat
+             :status (%convert-status (cffi:mem-ref kp :int8 36)   ; p_stat
+                                      (cffi:mem-ref kp :int32 32)  ; p_flag
+                                      (cffi:mem-ref kp :int32 612)) ; e_flag
              :nice (cffi:mem-ref kp :int8 242)                     ; p_nice
              :comm (c-string kp 243 17)                            ; p_comm
              :start (+ (cffi:mem-ref kp :int64 0)                  ; p_starttime
@@ -83,7 +96,7 @@ refused. Signals NO-SUCH-PROCESS when PID is gone."
 (defmethod si:backend-process-info ((b darwin-sysinfo-backend) pid)
   (let ((kp (and (<= pid #x7fffffff) (%kinfo-proc pid))))
     (unless kp (error 'si:no-such-process :pid pid))
-    (let ((status (aref +status-keywords+ (min 5 (max 0 (getf kp :status)))))
+    (let ((status (getf kp :status))
           (comm (getf kp :comm)))
       (multiple-value-bind (vms rss utime stime threads)
           (if (eq status :zombie) nil (%task-info pid))
@@ -130,7 +143,7 @@ refused. Signals NO-SUCH-PROCESS when PID is gone."
   (or (%procargs pid)
       (let ((kp (%kinfo-proc pid)))
         (cond ((null kp) (error 'si:no-such-process :pid pid))
-              ((= 5 (getf kp :status)) (error 'si:zombie-process :pid pid))
+              ((eq :zombie (getf kp :status)) (error 'si:zombie-process :pid pid))
               ;; EINVAL also means another user's process.
               (t (error 'si:access-denied :pid pid :message "KERN_PROCARGS2"))))))
 

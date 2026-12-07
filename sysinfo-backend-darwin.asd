@@ -1,5 +1,5 @@
 (defsystem "sysinfo-backend-darwin"
-  :version "0.1.0"
+  :version "0.1.1"
   :description "macOS backend for sysinfo-protocol (sysctl, Mach host statistics, libproc)"
   :author "egao1980"
   :license "MIT"
