@@ -30,7 +30,7 @@
 ;;; Status as psutil: p_stat is SRUN for nearly everything, so flags decide
 ;;; (psutil convert_status, giampaolo/psutil#2675).
 
-(deftest convert-status
+(deftest-macos convert-status
   (let ((f #'sysinfo-backend-darwin::%convert-status))
     (ok (eq :running (funcall f 2 0 0)))
     (ok (eq :sleeping (funcall f 2 0 #x2)) "session leader")
